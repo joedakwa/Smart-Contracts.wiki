@@ -14,6 +14,8 @@ This repository is a local copy of the celo implementation of geth client. Follo
 
 ### Getting Started
 
+#### In this tutorial, we are going to look at deploying a simple HelloWorld Smart Contract to Alfa Jores (CELO TESTNET)
+
 #### Clone the Official Celo Project Locally
 
 ```shell
