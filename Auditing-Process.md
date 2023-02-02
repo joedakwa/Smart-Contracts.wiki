@@ -29,3 +29,36 @@ Additionally, there are tools available to conduct Fuzzing on your Smart Contrac
 
 Please have a detailed read through via the link above, as this is, in my opinion, a prerequisite to conduct technical analysis of your Smart Contracts.
 
+### Tests
+
+Should you browse through the Smart Contract you have been given to audit, and find there is little to no tests written, this should be a core focus. You want to make sure the codebase works at its supposed to. So, just like you did in the initial stages, you will want to refamiliarize yourself with what the Smart Contract is trying to do. If there is existential test coverage, then you will need to review the test that are currently in place. Do they cover all bases? For example, say you have the below function in the code you're reviewing:
+
+```Solidity
+  function mint(address to_, uint256 tokenId_,) public payable virtual onlyRole(MINTER_ROLE) {
+    _mint(to_, tokenId_,);
+  }
+```
+You can see that it is designed to only be called by the person who has control over the MINTER_ROLE. So you will want to test that this can happen. Additionally, you will to test that it cannot happen if the person trying to call this function is not the MINTER_ROLE. Perhaps the protocol you are reviewing has several roles? You want to test that none of these other roles in isolation can call this function. It may include suggesting to the developers of this code that they need to include a revert message? This is a simple example, but you should always make sure all possible angles are covered. 
+
+**You can include this as part of PoCs (Proof of Concepts), which you need to prove to the developer that a vulnerability exists. This could also tie in nicely with any Fuzzing or Hacking you might conduct.**
+
+Testing in this manner can be executed with Fuzzing of course, or by implementing basic Unit Tests written in Javascript. There are other ways to conduct testing and various frameworks like Truffle, Hardhat and Foundry to name a few. I have listed them below.
+
+[Truffle](https://trufflesuite.com/docs/truffle/how-to/debug-test/test-your-contracts/).
+
+[Hardhat](https://hardhat.org/hardhat-runner/docs/guides/test-contracts).
+
+[Foundry](https://soliditydeveloper.com/foundry).
+
+### Documenting Conclusions
+
+You will now want to conclude your audit. This will involve creating some documentation or/and formal notes on your progress and what you have found during your audit process. With your discoveries, create an overview in the report with the description, vulnerability, status, the sincerity of it and remediation. I would suggest for high-severity discoveries, create parity with a PoC, so the developers can see specifically what you are highlighting.
+At this point, the team can refactor, if necessary, the recommendations you have made.
+
+This isn't an exhaustive list and the audit may continue after these stages. Perhaps off the back of your recommendations, births another audit? Be prepared to follow best practice above, even in the event of a second or third audit. 
+
+
+
+
+
+
