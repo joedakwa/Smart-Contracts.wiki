@@ -6,7 +6,7 @@ A time-boxed security review of the **protocol name** protocol was done by **Joe
 
 A smart contract security review can never verify the complete absence of vulnerabilities. This is a time, resource and expertise bound effort where I try to find as many vulnerabilities as possible. I can not guarantee 100% security after the review or even if the review will find any problems with your smart contracts. Subsequent security reviews, bug bounty programs and on-chain monitoring are strongly recommended.
 
-# About **pashov**
+# About **Joe**
 
 Joe Dakwa**, is an independent smart contract security researcher and Blockchain Developer.
 Having found numerous security vulnerabilities in various protocols, Joe contributes to the blockchain ecosystem and its protocols by putting time and effort into security research & reviews. Reach out on Twitter [@joedakwa](https://twitter.com/golanger85)
