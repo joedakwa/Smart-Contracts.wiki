@@ -1,6 +1,6 @@
 # Introduction
 
-A time-boxed security review of the **protocol name** protocol was done by **pashov**, with a focus on the security aspects of the application's implementation.
+A time-boxed security review of the **protocol name** protocol was done by **Joe Dakwa**, with a focus on the security aspects of the application's implementation.
 
 # Disclaimer
 
@@ -8,7 +8,8 @@ A smart contract security review can never verify the complete absence of vulner
 
 # About **pashov**
 
-Krum Pashov, or **pashov**, is an independent smart contract security researcher. Having found numerous security vulnerabilities in various protocols, he does his best to contribute to the blockchain ecosystem and its protocols by putting time and effort into security research & reviews. Reach out on Twitter [@pashovkrum](https://twitter.com/pashovkrum)
+Joe Dakwa**, is an independent smart contract security researcher and Blockchain Developer.
+Having found numerous security vulnerabilities in various protocols, Joe contributes to the blockchain ecosystem and its protocols by putting time and effort into security research & reviews. Reach out on Twitter [@joedakwa](https://twitter.com/golanger85)
 
 # About **ProtocolName**
 
