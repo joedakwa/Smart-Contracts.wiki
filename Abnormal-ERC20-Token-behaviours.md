@@ -1,4 +1,4 @@
-# Weird ERC20 Tokens
+# Abnormal ERC20 Token behaviors
 
 This repository contains minimal example implementations in Solidity of ERC20 tokens with behaviour
 that may be surprising or unexpected. All the tokens in this repo are based on real tokens, many of
