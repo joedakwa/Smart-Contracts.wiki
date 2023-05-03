@@ -43,7 +43,44 @@ This has been exploited in the wild on multiple occasions (e.g. [imBTC Uniswap p
 drained](https://defirate.com/imbtc-uniswap-hack/), [lendf.me
 drained](https://defirate.com/dforce-hack/))
 
-*example*: [Reentrant.sol](./src/Reentrant.sol)
+*example* below
+
+```solidity
+31 lines (26 sloc)  919 Bytes
+ 
+
+// Copyright (C) 2020 d-xo
+// SPDX-License-Identifier: AGPL-3.0-only
+
+pragma solidity >=0.6.12;
+
+import {ERC20} from "./ERC20.sol";
+
+contract ReentrantToken is ERC20 {
+    // --- Init ---
+    constructor(uint _totalSupply) ERC20(_totalSupply) public {}
+
+    // --- Call Targets ---
+    mapping (address => Target) public targets;
+    struct Target {
+        bytes   data;
+        address addr;
+    }
+    function setTarget(address addr, bytes calldata data) external {
+        targets[msg.sender] = Target(data, addr);
+    }
+
+    // --- Token ---
+    function transferFrom(address src, address dst, uint wad) override public returns (bool res) {
+        res = super.transferFrom(src, dst, wad);
+        Target memory target = targets[src];
+        if (target.addr != address(0)) {
+            (bool status,) = target.addr.call{gas: gasleft()}(target.data);
+            require(status, "call failed");
+        }
+    }
+}
+```
 
 ## Missing Return Values
 
@@ -68,8 +105,64 @@ Two example tokens are provided:
 - `MissingReturns`: does not return a bool for any erc20 operation
 - `ReturnsFalse`: declares a bool return, but then returns false for every erc20 operation
 
-*example*: [MissingReturns.sol](./src/MissingReturns.sol)  
-*example*: [ReturnsFalse.sol](./src/ReturnsFalse.sol)
+*examples below*
+
+```solidity
+// Copyright (C) 2017, 2018, 2019, 2020 dbrock, rain, mrchico, d-xo
+// SPDX-License-Identifier: AGPL-3.0-only
+
+pragma solidity >=0.6.12;
+
+contract MissingReturnToken {
+    // --- ERC20 Data ---
+    string  public constant name = "Token";
+    string  public constant symbol = "TKN";
+    uint8   public constant decimals = 18;
+    uint256 public totalSupply;
+
+    mapping (address => uint)                      public balanceOf;
+    mapping (address => mapping (address => uint)) public allowance;
+
+    event Approval(address indexed src, address indexed guy, uint wad);
+    event Transfer(address indexed src, address indexed dst, uint wad);
+
+    // --- Math ---
+    function add(uint x, uint y) internal pure returns (uint z) {
+        require((z = x + y) >= x);
+    }
+    function sub(uint x, uint y) internal pure returns (uint z) {
+        require((z = x - y) <= x);
+    }
+
+    // --- Init ---
+    constructor(uint _totalSupply) public {
+        totalSupply = _totalSupply;
+        balanceOf[msg.sender] = _totalSupply;
+        emit Transfer(address(0), msg.sender, _totalSupply);
+    }
+
+    // --- Token ---
+    function transfer(address dst, uint wad) external {
+        transferFrom(msg.sender, dst, wad);
+    }
+    function transferFrom(address src, address dst, uint wad) public {
+        require(balanceOf[src] >= wad, "insufficient-balance");
+        if (src != msg.sender && allowance[src][msg.sender] != type(uint).max) {
+            require(allowance[src][msg.sender] >= wad, "insufficient-allowance");
+            allowance[src][msg.sender] = sub(allowance[src][msg.sender], wad);
+        }
+        balanceOf[src] = sub(balanceOf[src], wad);
+        balanceOf[dst] = add(balanceOf[dst], wad);
+        emit Transfer(src, dst, wad);
+    }
+    function approve(address usr, uint wad) external {
+        allowance[msg.sender][usr] = wad;
+        emit Approval(msg.sender, usr, wad);
+    }
+}
+```
+
+
 
 ## Fee on Transfer
 
@@ -79,7 +172,45 @@ so in the future (e.g. `USDT`, `USDC`).
 The `STA` transfer fee was used to drain $500k from several balancer pools ([more
 details](https://medium.com/@1inch.exchange/balancer-hack-2020-a8f7131c980e)).
 
-*example*: [TransferFee.sol](./src/TransferFee.sol)
+*example below*
+
+```solidity
+// Copyright (C) 2020 d-xo
+// SPDX-License-Identifier: AGPL-3.0-only
+
+pragma solidity >=0.6.12;
+
+import {ERC20} from "./ERC20.sol";
+
+contract TransferFeeToken is ERC20 {
+
+    uint immutable fee;
+
+    // --- Init ---
+    constructor(uint _totalSupply, uint _fee) ERC20(_totalSupply) public {
+        fee = _fee;
+    }
+
+    // --- Token ---
+    function transferFrom(address src, address dst, uint wad) override public returns (bool) {
+        require(balanceOf[src] >= wad, "insufficient-balance");
+        if (src != msg.sender && allowance[src][msg.sender] != type(uint).max) {
+            require(allowance[src][msg.sender] >= wad, "insufficient-allowance");
+            allowance[src][msg.sender] = sub(allowance[src][msg.sender], wad);
+        }
+
+        balanceOf[src] = sub(balanceOf[src], wad);
+        balanceOf[dst] = add(balanceOf[dst], sub(wad, fee));
+        balanceOf[address(0)] = add(balanceOf[address(0)], fee);
+
+        emit Transfer(src, dst, sub(wad, fee));
+        emit Transfer(src, address(0), fee);
+
+        return true;
+    }
+}
+```
+
 
 ## Balance Modifications Outside of Transfers (rebasing/airdrops)
 
@@ -108,7 +239,72 @@ interactions with the token in question if an upgrade is detected. (e.g. the [`T
 adapter](https://github.com/makerdao/dss-deploy/blob/7394f6555daf5747686a1b29b2f46c6b2c64b061/src/join.sol#L321)
 used by MakerDAO).
 
-*example*: [Upgradable.sol](./src/Upgradable.sol)
+*example below*
+
+```soidity
+// Copyright (C) 2020 d-xo
+// SPDX-License-Identifier: AGPL-3.0-only
+
+pragma solidity >=0.6.12;
+
+import {ERC20} from "./ERC20.sol";
+
+contract Proxy {
+    bytes32 constant ADMIN_KEY = bytes32(uint256(keccak256('eip1967.proxy.admin')) - 1);
+    bytes32 constant IMPLEMENTATION_KEY = bytes32(uint256(keccak256('eip1967.proxy.implementation')) - 1);
+
+    // --- init ---
+
+    constructor(uint totalSupply) public {
+
+        // Manual give()
+        bytes32 slot = ADMIN_KEY;
+        address usr = msg.sender;
+        assembly { sstore(slot, usr) }
+
+        upgrade(address(new ERC20(totalSupply)));
+
+    }
+
+    // --- auth ---
+
+    modifier auth() { require(msg.sender == owner(), "unauthorised"); _; }
+
+    function owner() public view returns (address usr) {
+        bytes32 slot = ADMIN_KEY;
+        assembly { usr := sload(slot) }
+    }
+
+    function give(address usr) public auth {
+        bytes32 slot = ADMIN_KEY;
+        assembly { sstore(slot, usr) }
+    }
+
+    // --- upgrade ---
+
+    function implementation() public view returns (address impl) {
+        bytes32 slot = IMPLEMENTATION_KEY;
+        assembly { impl := sload(slot) }
+    }
+
+    function upgrade(address impl) public auth {
+        bytes32 slot = IMPLEMENTATION_KEY;
+        assembly { sstore(slot, impl) }
+    }
+
+    // --- proxy ---
+
+    fallback() external payable {
+        address impl = implementation();
+        (bool success, bytes memory returndata) = impl.delegatecall{gas: gasleft()}(msg.data);
+        require(success);
+        assembly { return(add(returndata, 0x20), mload(returndata)) }
+    }
+
+    receive() external payable { revert("don't send me ETH!"); }
+}
+```
+
 
 ## Flash Mintable Tokens
 
@@ -133,7 +329,40 @@ the blocklist. This could potentially be the result of regulatory action against
 itself, against a single user of the contract (e.g. a Uniswap LP), or could also be a part of an
 extortion attempt against users of the blocked contract.
 
-*example*: [BlockList.sol](./src/BlockList.sol)
+*example below*
+
+```solidity
+// Copyright (C) 2020 d-xo
+// SPDX-License-Identifier: AGPL-3.0-only
+
+pragma solidity >=0.6.12;
+
+import {ERC20} from "./ERC20.sol";
+
+contract BlockableToken is ERC20 {
+    // --- Access Control ---
+    address owner;
+    modifier auth() { require(msg.sender == owner, "unauthorised"); _; }
+
+    // --- BlockList ---
+    mapping(address => bool) blocked;
+    function block(address usr) auth public { blocked[usr] = true; }
+    function allow(address usr) auth public { blocked[usr] = false; }
+
+    // --- Init ---
+    constructor(uint _totalSupply) ERC20(_totalSupply) public {
+        owner = msg.sender;
+    }
+
+    // --- Token ---
+    function transferFrom(address src, address dst, uint wad) override public returns (bool) {
+        require(!blocked[src], "blocked");
+        require(!blocked[dst], "blocked");
+        return super.transferFrom(src, dst, wad);
+    }
+}
+```
+
 
 ## Pausable Tokens
 
@@ -142,7 +371,46 @@ Some tokens can be paused by an admin (e.g. `BNB`, `ZIL`).
 Similary to the blocklist issue above, an admin controlled pause feature opens users
 of the token to risk from a malicious or compromised token owner.
 
-*example*: [Pausable.sol](./src/Pausable.sol)
+*example below*
+
+```solidity
+// Copyright (C) 2020 d-xo
+// SPDX-License-Identifier: AGPL-3.0-only
+
+pragma solidity >=0.6.12;
+
+import {ERC20} from "./ERC20.sol";
+
+contract PausableToken is ERC20 {
+    // --- Access Control ---
+    address owner;
+    modifier auth() { require(msg.sender == owner, "unauthorised"); _; }
+
+    // --- Pause ---
+    bool live = true;
+    function stop() auth external { live = false; }
+    function start() auth external { live = true; }
+
+    // --- Init ---
+    constructor(uint _totalSupply) ERC20(_totalSupply) public {
+        owner = msg.sender;
+    }
+
+    // --- Token ---
+    function approve(address usr, uint wad) override public returns (bool) {
+        require(live, "paused");
+        return super.approve(usr, wad);
+    }
+    function transfer(address dst, uint wad) override public returns (bool) {
+        require(live, "paused");
+        return super.transfer(dst, wad);
+    }
+    function transferFrom(address src, address dst, uint wad) override public returns (bool) {
+        require(live, "paused");
+        return super.transferFrom(src, dst, wad);
+    }
+}
+```
 
 ## Approval Race Protections
 
@@ -153,7 +421,28 @@ Some tokens (e.g. `USDT`, `KNC`) do not allow approving an amount `M > 0` when a
 [This PR](https://github.com/Uniswap/uniswap-v2-periphery/pull/26#issuecomment-647543138) shows some
 in the wild problems caused by this issue.
 
-*example*: [Approval.sol](./src/Approval.sol)
+*example below*
+
+```solidity
+// Copyright (C) 2020 d-xo
+// SPDX-License-Identifier: AGPL-3.0-only
+
+pragma solidity >=0.6.12;
+
+import {ERC20} from "./ERC20.sol";
+
+contract ApprovalRaceToken is ERC20 {
+    // --- Init ---
+    constructor(uint _totalSupply) ERC20(_totalSupply) public {}
+
+    // --- Token ---
+    function approve(address usr, uint wad) override public returns (bool) {
+        require(allowance[msg.sender][usr] == 0, "unsafe-approve");
+        return super.approve(usr, wad);
+    }
+}
+```
+
 
 ## Revert on Approval To Zero Address
 
@@ -162,13 +451,55 @@ Some tokens (e.g. OpenZeppelin) will revert if trying to approve the zero addres
 
 Integrators may need to add special cases to handle this logic if working with such a token.
 
-*example*: [ApprovalToZero.sol](./src/ApprovalToZero.sol)
+*example below*
+
+```solidity
+// Copyright (C) 2020 d-xo
+// SPDX-License-Identifier: AGPL-3.0-only
+
+pragma solidity >=0.6.12;
+
+import {ERC20} from "./ERC20.sol";
+
+contract ApprovalToZeroToken is ERC20 {
+    // --- Init ---
+    constructor(uint _totalSupply) ERC20(_totalSupply) public {}
+
+    // --- Token ---
+    function approve(address usr, uint wad) override public returns (bool) {
+        require(usr != address(0), "no approval for the zero address");
+        return super.approve(usr, wad);
+    }
+}
+```
+
 
 ## Revert on Zero Value Transfers
 
 Some tokens (e.g. `LEND`) revert when transferring a zero value amount.
 
-*example*: [RevertZero.sol](./src/RevertZero.sol)
+*example below*
+
+```solidity
+// Copyright (C) 2020 d-xo
+// SPDX-License-Identifier: AGPL-3.0-only
+
+pragma solidity >=0.6.12;
+
+import {ERC20} from "./ERC20.sol";
+
+contract RevertZeroToken is ERC20 {
+    // --- Init ---
+    constructor(uint _totalSupply) ERC20(_totalSupply) public {}
+
+    // --- Token ---
+    function transferFrom(address src, address dst, uint wad) override public returns (bool) {
+        require(wad != 0, "zero-value-transfer");
+        return super.transferFrom(src, dst, wad);
+    }
+}
+```
+
 
 ## Multiple Token Addresses
 
@@ -189,7 +520,6 @@ function rescueFunds(address token, uint amount) external nonReentrant onlyOwner
 }
 ```
 
-*example*: [Proxied.sol](./src/Proxied.sol)
 
 ## Low Decimals
 
@@ -197,7 +527,23 @@ Some tokens have low decimals (e.g. `USDC` has 6). Even more extreme, some token
 
 This may result in larger than expected precision loss.
 
-*example*: [LowDecimals.sol](./src/LowDecimals.sol)
+*example below*
+
+```solidity
+// Copyright (C) 2020 d-xo
+// SPDX-License-Identifier: AGPL-3.0-only
+
+pragma solidity >=0.6.12;
+
+import {ERC20} from "./ERC20.sol";
+
+contract LowDecimalToken is ERC20 {
+    constructor(uint _totalSupply) ERC20(_totalSupply) public {
+        decimals = 2;
+    }
+}
+```
+
 
 ## High Decimals
 
@@ -205,7 +551,23 @@ Some tokens have more than 18 decimals (e.g. `YAM-V2` has 24).
 
 This may trigger unexpected reverts due to overflow, posing a liveness risk to the contract.
 
-*example*: [HighDecimals.sol](./src/HighDecimals.sol)
+*example below*
+
+```solidity
+// Copyright (C) 2020 d-xo
+// SPDX-License-Identifier: AGPL-3.0-only
+
+pragma solidity >=0.6.12;
+
+import {ERC20} from "./ERC20.sol";
+
+contract HighDecimalToken is ERC20 {
+    constructor(uint _totalSupply) ERC20(_totalSupply) public {
+        decimals = 50;
+    }
+}
+```
+
 
 ## `transferFrom` with `src == msg.sender`
 
@@ -220,8 +582,134 @@ semantics in this case.
 
 Examples of both semantics are provided:
 
-- [ERC20.sol](./src/ERC20.sol): does not attempt to decrease allowance
-- [TransferFromSelf.sol](./src/TransferFromSelf.sol): always attempts to decrease the allowance
+The first one does not attempt to decrease allowance.
+
+The second one always attempts to decrease the allowance.
+
+```solidity
+// Copyright (C) 2017, 2018, 2019, 2020 dbrock, rain, mrchico, d-xo
+// SPDX-License-Identifier: AGPL-3.0-only
+
+pragma solidity >=0.6.12;
+
+contract Math {
+    // --- Math ---
+    function add(uint x, uint y) internal pure returns (uint z) {
+        require((z = x + y) >= x);
+    }
+    function sub(uint x, uint y) internal pure returns (uint z) {
+        require((z = x - y) <= x);
+    }
+}
+
+contract ERC20 is Math {
+    // --- ERC20 Data ---
+    string  public constant name = "Token";
+    string  public constant symbol = "TKN";
+    uint8   public decimals = 18;
+    uint256 public totalSupply;
+
+    mapping (address => uint)                      public balanceOf;
+    mapping (address => mapping (address => uint)) public allowance;
+
+    event Approval(address indexed src, address indexed guy, uint wad);
+    event Transfer(address indexed src, address indexed dst, uint wad);
+
+    // --- Init ---
+    constructor(uint _totalSupply) public {
+        totalSupply = _totalSupply;
+        balanceOf[msg.sender] = _totalSupply;
+        emit Transfer(address(0), msg.sender, _totalSupply);
+    }
+
+    // --- Token ---
+    function transfer(address dst, uint wad) virtual public returns (bool) {
+        return transferFrom(msg.sender, dst, wad);
+    }
+    function transferFrom(address src, address dst, uint wad) virtual public returns (bool) {
+        require(balanceOf[src] >= wad, "insufficient-balance");
+        if (src != msg.sender && allowance[src][msg.sender] != type(uint).max) {
+            require(allowance[src][msg.sender] >= wad, "insufficient-allowance");
+            allowance[src][msg.sender] = sub(allowance[src][msg.sender], wad);
+        }
+        balanceOf[src] = sub(balanceOf[src], wad);
+        balanceOf[dst] = add(balanceOf[dst], wad);
+        emit Transfer(src, dst, wad);
+        return true;
+    }
+    function approve(address usr, uint wad) virtual public returns (bool) {
+        allowance[msg.sender][usr] = wad;
+        emit Approval(msg.sender, usr, wad);
+        return true;
+    }
+}
+```
+
+```solidity
+// Copyright (C) 2017, 2018, 2019, 2020 dbrock, rain, mrchico, d-xo
+// SPDX-License-Identifier: AGPL-3.0-only
+
+pragma solidity >=0.6.12;
+
+contract Math {
+    // --- Math ---
+    function add(uint x, uint y) internal pure returns (uint z) {
+        require((z = x + y) >= x);
+    }
+    function sub(uint x, uint y) internal pure returns (uint z) {
+        require((z = x - y) <= x);
+    }
+}
+
+contract TransferFromSelfToken is Math {
+    // --- ERC20 Data ---
+    string  public constant name = "Token";
+    string  public constant symbol = "TKN";
+    uint8   public constant decimals = 18;
+    uint256 public totalSupply;
+
+    mapping (address => uint)                      public balanceOf;
+    mapping (address => mapping (address => uint)) public allowance;
+
+    event Approval(address indexed src, address indexed guy, uint wad);
+    event Transfer(address indexed src, address indexed dst, uint wad);
+
+    // --- Init ---
+    constructor(uint _totalSupply) public {
+        totalSupply = _totalSupply;
+        balanceOf[msg.sender] = _totalSupply;
+        emit Transfer(address(0), msg.sender, _totalSupply);
+    }
+
+    // --- Token ---
+    function transfer(address dst, uint wad) virtual public returns (bool) {
+        _transfer(msg.sender, dst, wad);
+        return true;
+    }
+    function transferFrom(address src, address dst, uint wad) virtual public returns (bool) {
+        if (allowance[src][msg.sender] != type(uint).max) {
+            require(allowance[src][msg.sender] >= wad, "insufficient-allowance");
+            allowance[src][msg.sender] = sub(allowance[src][msg.sender], wad);
+        }
+        _transfer(src, dst, wad);
+        return true;
+    }
+    function approve(address usr, uint wad) virtual public returns (bool) {
+        allowance[msg.sender][usr] = wad;
+        emit Approval(msg.sender, usr, wad);
+        return true;
+    }
+
+    // --- Internal ---
+    function _transfer(address src, address dst, uint wad) private {
+        require(balanceOf[src] >= wad, "insufficient-balance");
+        balanceOf[src] = sub(balanceOf[src], wad);
+        balanceOf[dst] = add(balanceOf[dst], wad);
+        emit Transfer(src, dst, wad);
+    }
+}
+```
+
 
 ## Non `string` metadata
 
@@ -232,7 +720,66 @@ specification.
 
 This may cause issues when trying to consume metadata from these tokens.
 
-*example*: [Bytes32Metadata.sol](./src/Bytes32Metadata.sol)
+*example below*
+
+```solidity
+// Copyright (C) 2017, 2018, 2019, 2020 dbrock, rain, mrchico, d-xo
+// SPDX-License-Identifier: AGPL-3.0-only
+
+pragma solidity >=0.6.12;
+
+contract Math {
+    // --- Math ---
+    function add(uint x, uint y) internal pure returns (uint z) {
+        require((z = x + y) >= x);
+    }
+    function sub(uint x, uint y) internal pure returns (uint z) {
+        require((z = x - y) <= x);
+    }
+}
+
+contract ERC20 is Math {
+    // --- ERC20 Data ---
+    bytes32 public constant name = "Token";
+    bytes32 public constant symbol = "TKN";
+    uint8   public constant decimals = 18;
+    uint256 public totalSupply;
+
+    mapping (address => uint)                      public balanceOf;
+    mapping (address => mapping (address => uint)) public allowance;
+
+    event Approval(address indexed src, address indexed guy, uint wad);
+    event Transfer(address indexed src, address indexed dst, uint wad);
+
+    // --- Init ---
+    constructor(uint _totalSupply) public {
+        totalSupply = _totalSupply;
+        balanceOf[msg.sender] = _totalSupply;
+        emit Transfer(address(0), msg.sender, _totalSupply);
+    }
+
+    // --- Token ---
+    function transfer(address dst, uint wad) virtual public returns (bool) {
+        return transferFrom(msg.sender, dst, wad);
+    }
+    function transferFrom(address src, address dst, uint wad) virtual public returns (bool) {
+        require(balanceOf[src] >= wad, "insufficient-balance");
+        if (src != msg.sender && allowance[src][msg.sender] != type(uint).max) {
+            require(allowance[src][msg.sender] >= wad, "insufficient-allowance");
+            allowance[src][msg.sender] = sub(allowance[src][msg.sender], wad);
+        }
+        balanceOf[src] = sub(balanceOf[src], wad);
+        balanceOf[dst] = add(balanceOf[dst], wad);
+        emit Transfer(src, dst, wad);
+        return true;
+    }
+    function approve(address usr, uint wad) virtual public returns (bool) {
+        allowance[msg.sender][usr] = wad;
+        emit Approval(msg.sender, usr, wad);
+        return true;
+    }
+}
+```
 
 ## Revert on Transfer to the Zero Address
 
@@ -240,7 +787,28 @@ Some tokens (e.g. openzeppelin) revert when attempting to transfer to `address(0
 
 This may break systems that expect to be able to burn tokens by transferring them to `address(0)`.
 
-*example*: [RevertToZero.sol](./src/RevertToZero.sol)
+*example below*
+
+```solidity
+// Copyright (C) 2020 d-xo
+// SPDX-License-Identifier: AGPL-3.0-only
+
+pragma solidity >=0.6.12;
+
+import {ERC20} from "./ERC20.sol";
+
+contract RevertToZeroToken is ERC20 {
+    // --- Init ---
+    constructor(uint _totalSupply) ERC20(_totalSupply) public {}
+
+    // --- Token ---
+    function transferFrom(address src, address dst, uint wad) override public returns (bool) {
+        require(dst != address(0), "transfer-to-zero");
+        return super.transferFrom(src, dst, wad);
+    }
+}
+```
+
 
 ## No Revert on Failure
 
@@ -251,7 +819,60 @@ While this is technically compliant with the ERC20 standard, it goes against com
 practices and may be overlooked by developers who forget to wrap their calls to `transfer` in a
 `require`.
 
-*example*: [NoRevert.sol](./src/NoRevert.sol)
+*example below*
+
+```solidity
+// Copyright (C) 2017, 2018, 2019, 2020 dbrock, rain, mrchico, d-xo
+// SPDX-License-Identifier: AGPL-3.0-only
+
+pragma solidity >=0.6.12;
+
+contract NoRevertToken {
+    // --- ERC20 Data ---
+    string  public constant name = "Token";
+    string  public constant symbol = "TKN";
+    uint8   public decimals = 18;
+    uint256 public totalSupply;
+
+    mapping (address => uint)                      public balanceOf;
+    mapping (address => mapping (address => uint)) public allowance;
+
+    event Approval(address indexed src, address indexed guy, uint wad);
+    event Transfer(address indexed src, address indexed dst, uint wad);
+
+    // --- Init ---
+    constructor(uint _totalSupply) public {
+        totalSupply = _totalSupply;
+        balanceOf[msg.sender] = _totalSupply;
+        emit Transfer(address(0), msg.sender, _totalSupply);
+    }
+
+    // --- Token ---
+    function transfer(address dst, uint wad) external returns (bool) {
+        return transferFrom(msg.sender, dst, wad);
+    }
+    function transferFrom(address src, address dst, uint wad) virtual public returns (bool) {
+        if (balanceOf[src] < wad) return false;                        // insufficient src bal
+        if (balanceOf[dst] >= (type(uint256).max - wad)) return false; // dst bal too high
+
+        if (src != msg.sender && allowance[src][msg.sender] != type(uint).max) {
+            if (allowance[src][msg.sender] < wad) return false;        // insufficient allowance
+            allowance[src][msg.sender] = allowance[src][msg.sender] - wad;
+        }
+
+        balanceOf[src] = balanceOf[src] - wad;
+        balanceOf[dst] = balanceOf[dst] + wad;
+
+        emit Transfer(src, dst, wad);
+        return true;
+    }
+    function approve(address usr, uint wad) virtual external returns (bool) {
+        allowance[msg.sender][usr] = wad;
+        emit Approval(msg.sender, usr, wad);
+        return true;
+    }
+}
+```
 
 ## Revert on Large Approvals & Transfers
 
@@ -261,7 +882,88 @@ Both of the above tokens have special case logic in `approve` that sets `allowan
 if the approval amount is `uint256(-1)`, which may cause issues with systems that expect the value
 passed to `approve` to be reflected in the `allowances` mapping.
 
-*example*: [Uint96.sol](./src/Uint96.sol)
+*example below*
+
+```solidity
+// Copyright (C) 2017, 2018, 2019, 2020 dbrock, rain, mrchico, d-xo
+// SPDX-License-Identifier: AGPL-3.0-only
+
+pragma solidity >=0.6.12;
+
+contract Uint96ERC20 {
+    // --- ERC20 Data ---
+    string  public constant name = "Token";
+    string  public constant symbol = "TKN";
+    uint8   public decimals = 18;
+    uint96  internal supply;
+
+    mapping (address => uint96)                      internal balances;
+    mapping (address => mapping (address => uint96)) internal allowances;
+
+    event Approval(address indexed src, address indexed guy, uint wad);
+    event Transfer(address indexed src, address indexed dst, uint wad);
+
+    // --- Math ---
+    function add(uint96 x, uint96 y) internal pure returns (uint96 z) {
+        require((z = x + y) >= x);
+    }
+    function sub(uint96 x, uint96 y) internal pure returns (uint96 z) {
+        require((z = x - y) <= x);
+    }
+    function safe96(uint256 n) internal pure returns (uint96) {
+        require(n < 2**96);
+        return uint96(n);
+    }
+
+    // --- Init ---
+    constructor(uint96 _supply) public {
+        supply = _supply;
+        balances[msg.sender] = _supply;
+        emit Transfer(address(0), msg.sender, _supply);
+    }
+
+    // --- Getters ---
+    function totalSupply() external view returns (uint) {
+        return supply;
+    }
+    function balanceOf(address usr) external view returns (uint) {
+        return balances[usr];
+    }
+    function allowance(address src, address dst) external view returns (uint) {
+        return allowances[src][dst];
+    }
+
+    // --- Token ---
+    function transfer(address dst, uint wad) virtual public returns (bool) {
+        return transferFrom(msg.sender, dst, wad);
+    }
+    function transferFrom(address src, address dst, uint wad) virtual public returns (bool) {
+        uint96 amt = safe96(wad);
+
+        if (src != msg.sender && allowances[src][msg.sender] != type(uint96).max) {
+            allowances[src][msg.sender] = sub(allowances[src][msg.sender], amt);
+        }
+
+        balances[src] = sub(balances[src], amt);
+        balances[dst] = add(balances[dst], amt);
+        emit Transfer(src, dst, wad);
+        return true;
+    }
+    function approve(address usr, uint wad) virtual public returns (bool) {
+        uint96 amt;
+        if (wad == type(uint).max) {
+            amt = type(uint96).max;
+        } else {
+            amt = safe96(wad);
+        }
+
+        allowances[msg.sender][usr] = amt;
+
+        emit Approval(msg.sender, usr, amt);
+        return true;
+    }
+}
+```
 
 ## Code Injection Via Token Name
 
@@ -275,4 +977,96 @@ This has been used to exploit etherdelta users in the wild ([reference](https://
 
 Some tokens ([DAI, RAI, GLM, STAKE, CHAI, HAKKA, USDFL, HNY](https://github.com/yashnaman/tokensWithPermitFunctionList/blob/master/hasDAILikePermitFunctionTokenList.json)) have a `permit()` implementation that does not follow [EIP2612](https://eips.ethereum.org/EIPS/eip-2612). Tokens that do not support permit may not revert, which [could lead to the execution of later lines of code in unexpected scenarios](https://media.dedaub.com/phantom-functions-and-the-billion-dollar-no-op-c56f062ae49f). [Uniswap's Permit2](https://github.com/Uniswap/permit2) may provide a more compatible alternative.
 
-*example*: [DaiPermit.sol](./src/DaiPermit.sol)
+*example below*
+
+```solidity
+// Copyright (C) 2017, 2018, 2019, 2020 dbrock, rain, mrchico, d-xo
+// SPDX-License-Identifier: AGPL-3.0-only
+
+pragma solidity >=0.6.12;
+
+contract Math {
+    // --- Math ---
+    function add(uint x, uint y) internal pure returns (uint z) {
+        require((z = x + y) >= x);
+    }
+    function sub(uint x, uint y) internal pure returns (uint z) {
+        require((z = x - y) <= x);
+    }
+}
+
+contract DaiPermit is Math {
+    // --- ERC20 Data ---
+    string  public constant name = "Token";
+    string  public constant symbol = "TKN";
+    uint8   public decimals = 18;
+    uint256 public totalSupply;
+	bytes32 public constant PERMIT_TYPEHASH = 0xea2aa0a1be11a07ed86d755c93467f4f82362b452371d1ba94d1715123511acb;
+	bytes32 public immutable DOMAIN_SEPARATOR = keccak256(
+        abi.encode(
+            keccak256('EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)'),
+            keccak256(bytes(name)),
+            keccak256(bytes('1')),
+            block.chainid,
+            address(this)
+        )
+    );
+
+    mapping (address => uint)                      public balanceOf;
+    mapping (address => mapping (address => uint)) public allowance;
+    mapping (address => uint)                      public nonces;
+
+    event Approval(address indexed src, address indexed guy, uint wad);
+    event Transfer(address indexed src, address indexed dst, uint wad);
+
+    // --- Init ---
+    constructor(uint _totalSupply) public {
+        totalSupply = _totalSupply;
+        balanceOf[msg.sender] = _totalSupply;
+        emit Transfer(address(0), msg.sender, _totalSupply);
+    }
+
+    // --- Token ---
+    function transfer(address dst, uint wad) virtual public returns (bool) {
+        return transferFrom(msg.sender, dst, wad);
+    }
+    function transferFrom(address src, address dst, uint wad) virtual public returns (bool) {
+        require(balanceOf[src] >= wad, "insufficient-balance");
+        if (src != msg.sender && allowance[src][msg.sender] != type(uint).max) {
+            require(allowance[src][msg.sender] >= wad, "insufficient-allowance");
+            allowance[src][msg.sender] = sub(allowance[src][msg.sender], wad);
+        }
+        balanceOf[src] = sub(balanceOf[src], wad);
+        balanceOf[dst] = add(balanceOf[dst], wad);
+        emit Transfer(src, dst, wad);
+        return true;
+    }
+    function approve(address usr, uint wad) virtual public returns (bool) {
+        allowance[msg.sender][usr] = wad;
+        emit Approval(msg.sender, usr, wad);
+        return true;
+    }
+	function permit(address holder, address spender, uint256 nonce, uint256 expiry,
+                    bool allowed, uint8 v, bytes32 r, bytes32 s) external
+    {
+        bytes32 digest =
+            keccak256(abi.encodePacked(
+                "\x19\x01",
+                DOMAIN_SEPARATOR,
+                keccak256(abi.encode(PERMIT_TYPEHASH,
+                                     holder,
+                                     spender,
+                                     nonce,
+                                     expiry,
+                                     allowed))
+        ));
+
+        require(holder != address(0), "Dai/invalid-address-0");
+        require(holder == ecrecover(digest, v, r, s), "Dai/invalid-permit");
+        require(expiry == 0 || block.timestamp <= expiry, "Dai/permit-expired");
+        require(nonce == nonces[holder]++, "Dai/invalid-nonce");
+        uint wad = allowed ? type(uint256).max : 0;
+        allowance[holder][spender] = wad;
+    }
+}
+```
